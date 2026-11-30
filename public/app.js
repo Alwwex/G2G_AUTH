@@ -40,6 +40,11 @@ async function copy(text) {
   toast('Copied: ' + text);
 }
 
+// Rambler folders are stored as "rambler:<path>"
+function fmtFolder(f) {
+  return String(f).startsWith('rambler:') ? 'Rambler · ' + f.slice(8) : f;
+}
+
 function fmtDate(ms) {
   const d = new Date(ms);
   const today = new Date();
@@ -115,7 +120,7 @@ async function loadMail(triggerSync = true) {
         <div class="mi-top"><span class="from">${esc(m.from_addr)}</span><span class="date">${fmtDate(m.date)}</span></div>
         <div class="subject">${esc(m.subject)}</div>
         <div class="snippet">${esc(m.snippet)}</div>
-        <div class="to">→ ${esc(m.to_addr)}</div>
+        <div class="to">${String(m.folder).startsWith('rambler:') ? '<span class="src">Rambler</span> ' : ''}→ ${esc(m.to_addr)}</div>
       </article>`
       )
       .join('');
@@ -156,7 +161,7 @@ async function openMessage(id) {
       <h2>${esc(m.subject)}</h2>
       <div class="meta"><b>From:</b> ${esc(m.from_addr)}</div>
       <div class="meta"><b>To:</b> ${esc(m.to_addr)}</div>
-      <div class="meta"><b>Date:</b> ${new Date(m.date).toLocaleString('en-GB')} · <span class="tag">${esc(m.account)} / ${esc(m.folder)}</span></div>
+      <div class="meta"><b>Date:</b> ${new Date(m.date).toLocaleString('en-GB')} · <span class="tag">${esc(m.account)} · ${esc(fmtFolder(m.folder))}</span></div>
       ${codes.length ? `<div class="codes">Detected codes: ${codes.map((c) => `<button class="code-chip" data-code="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
       <div class="row"><button class="btn ghost del">🗑 Delete from web</button></div>
     </div>
@@ -312,71 +317,141 @@ $('#otpList').addEventListener('click', async (e) => {
   }
 });
 
-// ---------------- ACCOUNTS ----------------
-async function loadAccounts() {
-  const accs = await api('/api/accounts');
-  const failing = accs.filter((a) => a.last_error).length;
-  $('#accCount').textContent = accs.length
-    ? `${accs.length} mailbox${accs.length === 1 ? '' : 'es'}` + (failing ? ` · ${failing} failing` : '')
-    : '';
-  $('#accClear').hidden = accs.length === 0;
-  $('#accList').innerHTML = accs.length
-    ? accs
-        .map(
-          (a) => `
-    <article class="card acc" data-id="${a.id}">
-      <div>
-        <b>${esc(a.label)}</b> <span class="tag">${a.enabled ? 'active' : 'disabled'}</span>
-        <span class="tag">${a.has_login ? '🔑 can log in' : 'no web login'}</span>
-        ${a.otp_count ? `<span class="tag">🔐 ${a.otp_count} 2FA</span>` : ''}<br/>
-        <small>${esc(a.username)} @ ${esc(a.host)}:${a.port} · folders: ${esc(a.folders)} · ${a.count} messages</small><br/>
-        <small>Last sync: ${a.last_sync ? new Date(a.last_sync).toLocaleString('en-GB') : '—'}</small>
-        ${a.last_error ? `<div class="error">⚠ ${esc(a.last_error)}</div>` : ''}
-      </div>
-      <div class="row">
-        <button class="btn sync">↻ Sync</button>
-        <button class="btn ghost toggle">${a.enabled ? 'Disable' : 'Enable'}</button>
-        <button class="btn ghost pass">IMAP password</button>
-        <button class="btn ghost weblogin">Web login</button>
-        <button class="btn ghost gamepw">Game password</button>
-        <button class="btn ghost del">Delete</button>
-      </div>
-    </article>`
-        )
-        .join('')
-    : '<div class="empty">No mailboxes yet.</div>';
+// ---------------- ACCOUNTS (admin) ----------------
+let accData = [];
+
+function accStatus(a) {
+  const parts = [];
+  if (!a.enabled) parts.push('<span class="tag">disabled</span>');
+  if (a.has_login) parts.push('<span class="tag" title="Can log into the web app">🔑</span>');
+  if (a.otp_count) parts.push(`<span class="tag" title="2FA entries">🔐 ${a.otp_count}</span>`);
+  if (a.last_error && !a.expired) parts.push(`<span class="tag bad" title="${esc(a.last_error)}">⚠ mail</span>`);
+  if (a.rambler_last_error) parts.push(`<span class="tag bad" title="${esc(a.rambler_last_error)}">⚠ Rambler</span>`);
+  return parts.join(' ');
 }
 
-$('#accList').addEventListener('click', async (e) => {
-  const card = e.target.closest('.acc');
-  if (!card) return;
-  const id = card.dataset.id;
+async function loadAccounts() {
+  accData = await api('/api/accounts');
+  const failing = accData.filter((a) => (a.last_error && !a.expired) || a.rambler_last_error).length;
+  $('#accCount').textContent = accData.length
+    ? `${accData.length} account${accData.length === 1 ? '' : 's'}` + (failing ? ` · ${failing} with errors` : '')
+    : '';
+  $('#accClear').hidden = accData.length === 0;
+  renderAccounts();
+}
+
+function renderAccounts() {
+  const q = ($('#accSearch').value || '').toLowerCase();
+  const rows = accData.filter((a) => (a.username + ' ' + a.rambler_email).toLowerCase().includes(q));
+  if (!accData.length) {
+    $('#accList').innerHTML = '<div class="empty">No accounts yet.</div>';
+    return;
+  }
+  $('#accList').innerHTML = `
+    <div class="table-wrap"><table class="acc-table">
+      <thead><tr>
+        <th>My email</th><th>Rambler email</th><th>Email disappears at</th>
+        <th class="num">Mail</th><th>Status</th><th></th>
+      </tr></thead>
+      <tbody>${rows
+        .map(
+          (a) => `
+        <tr data-id="${a.id}" class="${a.enabled ? '' : 'off'}">
+          <td class="mono">${a.expired ? '<span class="muted">— expired —</span>' : esc(a.username)}</td>
+          <td class="mono">${a.rambler_email ? esc(a.rambler_email) : '<span class="muted">—</span>'}</td>
+          <td><input class="expires ${a.expired ? 'is-expired' : ''}" value="${esc(a.expires_text)}"
+                placeholder="1.12.2026 23:35:18" title="Type the time and press Enter (empty = never)" /></td>
+          <td class="num">${a.count}</td>
+          <td>${accStatus(a)}</td>
+          <td>
+            <select class="act" aria-label="Actions">
+              <option value="">Actions…</option>
+              <option value="sync">↻ Sync now</option>
+              <option value="rambler">Set Rambler email / password</option>
+              <option value="weblogin">Set web login password</option>
+              <option value="gamepw">Game password</option>
+              <option value="pass">Change mail (IMAP) password</option>
+              <option value="toggle">${a.enabled ? 'Disable' : 'Enable'}</option>
+              <option value="del">Delete</option>
+            </select>
+          </td>
+        </tr>`
+        )
+        .join('')}</tbody>
+    </table></div>
+    ${rows.length ? '' : '<div class="empty">No account matches.</div>'}`;
+}
+
+$('#accSearch').addEventListener('input', renderAccounts);
+
+// Expiry time: save on Enter or when leaving the field.
+async function saveExpiry(input) {
+  const id = input.closest('tr').dataset.id;
+  const a = accData.find((x) => String(x.id) === id);
+  const value = input.value.trim();
+  if (a && value === a.expires_text) return;
   try {
-    if (e.target.closest('.sync')) {
-      e.target.disabled = true;
+    const updated = await api('/api/accounts/' + id, { method: 'PATCH', body: { expires: value } });
+    Object.assign(a, updated);
+    toast(value ? 'Saved: ' + updated.expires_text : 'Expiry cleared');
+    renderAccounts();
+  } catch (err) {
+    input.classList.add('invalid');
+    toast('Error: ' + err.message);
+  }
+}
+$('#accList').addEventListener('keydown', (e) => {
+  if (e.target.classList.contains('expires') && e.key === 'Enter') {
+    e.preventDefault();
+    e.target.blur();
+  }
+});
+$('#accList').addEventListener('focusout', (e) => {
+  if (e.target.classList.contains('expires')) saveExpiry(e.target);
+});
+$('#accList').addEventListener('input', (e) => {
+  if (e.target.classList.contains('expires')) e.target.classList.remove('invalid');
+});
+
+$('#accList').addEventListener('change', async (e) => {
+  if (!e.target.classList.contains('act')) return;
+  const action = e.target.value;
+  e.target.value = '';
+  const id = e.target.closest('tr').dataset.id;
+  const a = accData.find((x) => String(x.id) === id);
+  const patch = (body) => api('/api/accounts/' + id, { method: 'PATCH', body });
+  try {
+    if (action === 'sync') {
+      toast('Syncing…');
       const r = await api('/api/sync', { method: 'POST', body: { id } });
       toast(r[id].error ? 'Error: ' + r[id].error : `New messages: ${r[id].added}`);
-    } else if (e.target.closest('.toggle')) {
-      const enabled = e.target.textContent.trim() === 'Enable';
-      await api('/api/accounts/' + id, { method: 'PATCH', body: { enabled } });
-    } else if (e.target.closest('.pass')) {
-      const password = prompt('New IMAP password (used to fetch this mailbox)');
-      if (!password) return;
-      await api('/api/accounts/' + id, { method: 'PATCH', body: { password } });
-      toast('IMAP password changed');
-    } else if (e.target.closest('.weblogin')) {
-      const web_password = prompt("Web login password for this account.\nThe account logs into the site with its email + this password.\nLeave empty and confirm to remove its web login.");
+    } else if (action === 'rambler') {
+      const rambler_email = prompt('Rambler email:', a.rambler_email || '');
+      if (rambler_email === null) return;
+      const rambler_password = prompt('Rambler password (leave empty to keep the current one):', '');
+      if (rambler_password === null) return;
+      await patch(rambler_password ? { rambler_email, rambler_password } : { rambler_email });
+      toast('Rambler saved');
+    } else if (action === 'weblogin') {
+      const web_password = prompt("Web login password for this account.\nThe account logs in with its email (or Rambler email) + this password.\nLeave empty and confirm to remove its web login.");
       if (web_password === null) return;
-      await api('/api/accounts/' + id, { method: 'PATCH', body: { web_password } });
+      await patch({ web_password });
       toast(web_password ? 'Web login set' : 'Web login removed');
-    } else if (e.target.closest('.gamepw')) {
+    } else if (action === 'gamepw') {
       const cur = await api(`/api/accounts/${id}/game-password`);
       const game_password = prompt('Game password (shown to this account):', cur.game_password || '');
       if (game_password === null) return;
-      await api('/api/accounts/' + id, { method: 'PATCH', body: { game_password } });
+      await patch({ game_password });
       toast('Game password saved');
-    } else if (e.target.closest('.del')) {
-      if (!confirm('Delete this mailbox and all its downloaded messages from the web app?')) return;
+    } else if (action === 'pass') {
+      const password = prompt('New mail (IMAP) password for ' + a.username);
+      if (!password) return;
+      await patch({ password });
+      toast('Mail password changed');
+    } else if (action === 'toggle') {
+      await patch({ enabled: !a.enabled });
+    } else if (action === 'del') {
+      if (!confirm('Delete this account and all its downloaded messages from the web app?')) return;
       await api('/api/accounts/' + id, { method: 'DELETE' });
     } else return;
   } catch (err) {
@@ -465,21 +540,33 @@ $('#impBtn').onclick = async () => {
 // ---------------- MY ACCOUNT (account users) ----------------
 async function loadAccount() {
   const me = await api('/api/me');
-  $('#myEmail').textContent = me.username || '';
+  $('#emailRow').hidden = !me.email;
+  $('#myEmail').textContent = me.email || '';
+  $('#expiresRow').hidden = !me.expires_text || me.expired;
+  $('#myExpires').textContent = me.expires_text || '';
+  $('#ramblerRow').hidden = !me.rambler_email;
+  $('#myRambler').textContent = me.rambler_email || '';
+  $('#ramblerPwRow').hidden = !me.has_rambler_password;
   $('#gamePwRow').hidden = !me.has_game_password;
-  $('#myGamePw').textContent = '••••••••';
-  $('#revealGamePw').hidden = false;
-  $('#copyGamePw').hidden = true;
+  for (const k of ['GamePw', 'RamblerPw']) {
+    $('#my' + k).textContent = '••••••••';
+    $('#reveal' + k).hidden = false;
+    $('#copy' + k).hidden = true;
+  }
 }
 $('#copyEmail').onclick = () => copy($('#myEmail').textContent);
-$('#revealGamePw').onclick = async () => {
-  const me = await api('/api/me');
-  const r = await api(`/api/accounts/${me.account_id}/game-password`);
-  $('#myGamePw').textContent = r.game_password || '(not set)';
-  $('#revealGamePw').hidden = true;
-  $('#copyGamePw').hidden = !r.game_password;
-  $('#copyGamePw').onclick = () => copy(r.game_password);
-};
+$('#copyRambler').onclick = () => copy($('#myRambler').textContent);
+function bindReveal(key, url, field) {
+  $('#reveal' + key).onclick = async () => {
+    const r = await api(url(ME.account_id));
+    $('#my' + key).textContent = r[field] || '(not set)';
+    $('#reveal' + key).hidden = true;
+    $('#copy' + key).hidden = !r[field];
+    $('#copy' + key).onclick = () => copy(r[field]);
+  };
+}
+bindReveal('GamePw', (id) => `/api/accounts/${id}/game-password`, 'game_password');
+bindReveal('RamblerPw', (id) => `/api/accounts/${id}/rambler-password`, 'rambler_password');
 
 // auto-refresh mail
 setInterval(() => {

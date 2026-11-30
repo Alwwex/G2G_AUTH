@@ -70,23 +70,28 @@
 
   <!-- ============ MAILBOXES / IMAP ============ -->
   <main id="view-accounts" class="view" hidden>
-    <div class="acc-bar"><span id="accCount" class="muted"></span><button id="accClear" class="btn ghost" hidden>Remove all mailboxes</button></div>
+    <div class="acc-bar">
+      <input id="accSearch" type="search" placeholder="Search accounts…" />
+      <span id="accCount" class="muted"></span>
+      <button id="accClear" class="btn ghost" hidden>Remove all accounts</button>
+    </div>
     <div id="accList" class="acc-list"></div>
 
     <details class="card import-box" id="importBox">
-      <summary><b>Bulk import mailboxes (CSV)</b></summary>
+      <summary><b>Bulk import accounts</b></summary>
       <div class="form-grid">
         <p class="hint wide">
-          Paste rows as <code>email,password</code> (one per line). Extra columns are ignored,
-          so an <code>email,mail_password,…</code> export works as-is. Blank lines and a header
-          row are skipped. All imported mailboxes use the IMAP server below; re-importing updates
-          the password of existing ones.
+          One account per line: <code>myemail:password:rambleremail:ramblerpassword</code>.
+          <code>password</code> is the login of your own mailbox (server below), the Rambler mailbox
+          (<code>imap.rambler.ru</code>) is synced into the same inbox. The time when your email
+          disappears is typed per account in the table above. Blank lines are skipped; re-importing
+          an email updates it. (The older <code>email,mail_password,game_password</code> CSV also works.)
         </p>
         <label>IMAP server<input id="impHost" placeholder="mail.taolitakefu.vip" /></label>
         <label>Port<input id="impPort" type="number" value="993" /></label>
         <label class="check"><input id="impSecure" type="checkbox" checked /> SSL/TLS</label>
         <label>Folders (comma separated)<input id="impFolders" value="INBOX" /></label>
-        <label class="wide">CSV<textarea id="impCsv" rows="6" placeholder="user@taolitakefu.vip,password"></textarea></label>
+        <label class="wide">CSV<textarea id="impCsv" rows="6" placeholder="user@taolitakefu.vip:password:user@rambler.ru:ramblerpassword"></textarea></label>
         <div class="wide row">
           <button class="btn primary" type="button" id="impBtn">Import</button>
           <span id="impMsg"></span>
@@ -114,9 +119,12 @@
   <main id="view-account" class="view" hidden>
     <div class="card account-card">
       <h3>My account</h3>
-      <div class="kv"><span>Email</span><div class="row"><code id="myEmail"></code><button class="btn ghost" id="copyEmail">Copy</button></div></div>
+      <div class="kv" id="emailRow"><span>Email</span><div class="row"><code id="myEmail"></code><button class="btn ghost" id="copyEmail">Copy</button></div></div>
+      <div class="kv" id="expiresRow"><span>Email disappears at</span><div class="row"><code id="myExpires"></code></div></div>
+      <div class="kv" id="ramblerRow"><span>Rambler email</span><div class="row"><code id="myRambler"></code><button class="btn ghost" id="copyRambler">Copy</button></div></div>
+      <div class="kv" id="ramblerPwRow"><span>Rambler password</span><div class="row"><code id="myRamblerPw">••••••••</code><button class="btn ghost" id="revealRamblerPw">Show</button><button class="btn ghost" id="copyRamblerPw" hidden>Copy</button></div></div>
       <div class="kv" id="gamePwRow"><span>Game password</span><div class="row"><code id="myGamePw">••••••••</code><button class="btn ghost" id="revealGamePw">Show</button><button class="btn ghost" id="copyGamePw" hidden>Copy</button></div></div>
-      <p class="hint">Your email inbox is in the <b>Mail</b> tab, your 2FA codes in the <b>Authenticator</b> tab.</p>
+      <p class="hint">Mail from all your mailboxes is in the <b>Mail</b> tab, your 2FA codes in the <b>Authenticator</b> tab.</p>
     </div>
   </main>
 

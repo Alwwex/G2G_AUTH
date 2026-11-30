@@ -102,13 +102,31 @@ Set an account's web password in **Mailboxes → (account) → Web login**, or l
 the CSV's third column (`game_password`) is stored and also set as that account's web-login password,
 so each account can log in with **email + game password** out of the box. Clear or change it any time.
 
-## Bulk import mailboxes (CSV)
+## Bulk import accounts
 
-In the **Mailboxes** tab open **Bulk import mailboxes (CSV)**, set the IMAP server
-(e.g. `mail.taolitakefu.vip`) and paste rows as `email,password` — one per line.
-The columns used are `email, mail_password, game_password` (anything after is ignored):
-`mail_password` is the IMAP login used to fetch the mailbox, and `game_password` is stored,
-shown to that account, and set as its web-login password. Re-importing the same email updates it. Imported mailboxes are synced by the normal sync loop / cron afterwards.
+In **Mailboxes → Bulk import accounts** set the IMAP server of your own mailboxes
+(e.g. `mail.taolitakefu.vip`, port 143 without SSL) and paste one account per line:
+
+```
+myemail:password:rambleremail:ramblerpassword
+```
+
+- `password` – login of your own mailbox (the server above)
+- `rambleremail` / `ramblerpassword` – a second mailbox on Rambler (`imap.rambler.ru:993`, SSL).
+  Its INBOX **and Spam** folder are synced into the same inbox, marked “Rambler”.
+  On Rambler, IMAP access must be allowed in the mailbox settings (“mail programs” access),
+  otherwise the login is refused.
+
+Re-importing an email updates it. The older `email,mail_password,game_password` CSV still works.
+
+### When “my email” disappears
+
+The accounts table has an **Email disappears at** column. Type the time per account in the
+format `1.12.2026 23:35:18` (Europe/Prague time, see `EXPIRY_TIMEZONE`) and press Enter;
+empty = never. From that moment the account's own email is **hidden everywhere** (table,
+the account's own view, mail labels) and is **no longer synced** – only the Rambler mailbox remains.
+Mail already downloaded from it stays in the inbox. Accounts can also log in with their
+Rambler email instead of the original one.
 
 With **many mailboxes**, a single always-on server (Option C) is far better than serverless:
 sync runs continuously with limited concurrency (`SYNC_CONCURRENCY`, default 5). On Vercel/Render
