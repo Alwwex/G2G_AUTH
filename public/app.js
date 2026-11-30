@@ -368,6 +368,7 @@ function renderAccounts() {
               <option value="">Actions…</option>
               <option value="sync">↻ Sync now</option>
               <option value="rambler">Set Rambler email / password</option>
+              <option value="showrambler">Show stored Rambler login</option>
               <option value="weblogin">Set web login password</option>
               <option value="gamepw">Game password</option>
               <option value="pass">Change mail (IMAP) password</option>
@@ -432,6 +433,13 @@ $('#accList').addEventListener('change', async (e) => {
       if (rambler_password === null) return;
       await patch(rambler_password ? { rambler_email, rambler_password } : { rambler_email });
       toast('Rambler saved');
+    } else if (action === 'showrambler') {
+      const r = await api(`/api/accounts/${id}/rambler-password`);
+      const pw = r.rambler_password || '';
+      const shown = pw ? JSON.stringify(pw) : '(not set)';
+      const hint = pw && pw !== pw.trim() ? '\n\n⚠ The password has spaces at the start or end.' : '';
+      if (confirm(`Stored Rambler login:\n\nEmail: ${a.rambler_email || '(not set)'}\nPassword: ${shown}${hint}\n\nCopy the password?`) && pw) copy(pw);
+      return;
     } else if (action === 'weblogin') {
       const web_password = prompt("Web login password for this account.\nThe account logs in with its email (or Rambler email) + this password.\nLeave empty and confirm to remove its web login.");
       if (web_password === null) return;
